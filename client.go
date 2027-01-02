@@ -443,7 +443,7 @@ const (
 // rather than to the class a degradation arm swallows.
 func notFoundError(kind callKind, method, route string, h http.Header) error {
 	if h.Get(plexProtocolHeader) == "" {
-		return &StatusError{Method: method, Path: route, Code: http.StatusNotFound}
+		return &StatusError{Method: method, Path: route, Code: http.StatusNotFound, RetryAfter: httpclient.ParseRetryAfter(h.Get("Retry-After"))}
 	}
 	if kind == callRoute {
 		return fmt.Errorf("plexapi: %s %s: %w", method, route, ErrRouteNotServed)
@@ -612,7 +612,7 @@ func (c *Client) send(ctx context.Context, method, path string, kind callKind, m
 		return notFoundError(kind, method, route, resp.Header)
 	case resp.StatusCode != http.StatusOK:
 		httpclient.DrainClose(resp.Body)
-		return &StatusError{Method: method, Path: route, Code: resp.StatusCode}
+		return &StatusError{Method: method, Path: route, Code: resp.StatusCode, RetryAfter: httpclient.ParseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 
 	if result == nil {

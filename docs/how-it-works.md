@@ -60,9 +60,9 @@ The CA pin, the retries and the per-attempt timeout belong to the built-in trans
 
 ## Retries and timeouts
 
-On the built-in transport, GET requests go through a retry layer from httpclient. It retries 408, 429 and 5xx answers other than 501, 505, 506, 508, 510 and 511, whose answer repeats, and transient network errors. That is httpclient's one status rule, `IsRetryableStatus`. Between attempts it waits a jittered exponential backoff, or the delay an answer's `Retry-After` names, capped at 60 seconds.
+On the built-in transport, GET requests go through a retry layer from httpclient. It retries 408, 429 and 5xx answers other than 501, 505, 506, 508, 510 and 511, whose answer repeats, and transient network errors. That is httpclient's one status rule, `IsRetryableStatus`. Between attempts it waits a jittered exponential backoff, or the delay an answer's `Retry-After` names, capped at 60 seconds. When the wait would outlast your context's deadline or the limit of `WithTimeout`, the call ends at once with the failure of its last attempt, such as a refused connection or a 503.
 
-`StatusError.IsTransient` follows that rule less 429, because httpclient's `Do` retries a 429 only through its rate-limit option.
+`StatusError.IsTransient` follows that rule less 429. httpclient's `Do` does not repeat a 429 of plexapi, not even with `WithRateLimitRetry`.
 
 The retry layer never resends a PUT, and no redirect is followed, so neither sends a track change or a metadata refresh again.
 
@@ -115,7 +115,7 @@ Watch history uses the general cap on purpose, in `WalkHistory` too. If Plex ign
 - Each `HistoryEntry` holds the rating key, account ID, view time and history key as Plex sent them. A rating key can be empty and a missing view time reads as 0, so your code decides which rows to use. A history key longer than 512 bytes is left empty.
 - `Activities()` returns the server's running background tasks, such as a library scan or credits detection. `Progress` is a percentage, -1 when Plex cannot tell and nil when absent. `LibrarySectionID` is the section the task works on, empty for a server-wide task.
 - `UpdateStatus()` returns the server's last update check and the releases it found, with their state. It returns `ErrRouteNotServed` when the server has no updater. Download links are left out, because Plex puts the server token in them.
-- `Identity()` returns the server name, machine ID, version, platform, Plex Pass status and active transcode count.
+- `Identity()` returns the server name, machine ID, version, platform, Plex Pass status and active transcode count. If your program keeps data about items, ask at each start and compare the machine ID with the one you saved. Another machine ID is another server, so read that data anew.
 - `Accounts()` returns the server's local accounts, the IDs history entries refer to. `AdminAccount()` returns the owner. Plex gives the owner the account ID 1, as seen on version 1.43.3.
 - `Providers()` returns duration and storage totals per library.
 - `StatisticsResources(timespan)` and `StatisticsBandwidth(timespan)` return CPU, memory and bandwidth samples. They need Plex Pass and return `ErrRouteNotServed` without it, so a caller can skip them cleanly.
@@ -187,7 +187,7 @@ Every error begins with `plexapi:`, and most name the call and its route. None h
 
 | Error | When you get it | Is another try worth it? |
 | --- | --- | --- |
-| `*StatusError` | The server answered another status than 200, after the retries. A missing or wrong token is a 401. A 404 without the header `X-Plex-Protocol` is a `*StatusError` too | For 408 and for a 5xx that can pass, never after a track change |
+| `*StatusError` | The server answered another status than 200, after the retries. A missing or wrong token is a 401. A 404 without the header `X-Plex-Protocol` is a `*StatusError` too. `RetryAfter` is how long the server asks to wait, at most 60 seconds, and 0 when it does not say | For 408 and for a 5xx that can pass, never after a track change |
 | `*UnknownAnswerError` with code 404 | Plex itself answered 404 for an item, a section or a media part, or for a path you wrote with `RawPath` or `RawListPath` | For a read. After a write, read the item anew instead |
 | `*UnknownAnswerError` with code 200 | The answer cannot be used, see [A 200 that is no answer](#a-200-that-is-no-answer) | No |
 | `ErrRouteNotServed` | Plex itself answered 404 for a route that names no item, such as the statistics on a server without Plex Pass | No |
