@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/cplieger/go/httpclient/v2"
 )
@@ -239,6 +240,9 @@ type StatusError struct {
 	// [UnknownAnswerError.Path] gives.
 	Path string
 	Code int
+	// RetryAfter is how long the server asks to wait, at most [httpclient.RetryAfterCap]; 0
+	// when it does not say.
+	RetryAfter time.Duration
 }
 
 // Error renders Code and its standard text from [http.StatusText], never the
@@ -258,7 +262,13 @@ func (e *StatusError) Error() string {
 // Describe is the status in one plain sentence, which [httpclient.Describe] finds.
 func (e *StatusError) Describe() string { return httpclient.NewStatusError(e.Code, 0).Describe() }
 
-var _ httpclient.Transient = (*StatusError)(nil)
+var (
+	_ httpclient.Transient      = (*StatusError)(nil)
+	_ httpclient.RetryAfterHint = (*StatusError)(nil)
+)
+
+// RetryAfterHint is RetryAfter, for httpclient's retry loops.
+func (e *StatusError) RetryAfterHint() time.Duration { return e.RetryAfter }
 
 // Is matches target for Code as [httpclient.StatusError.Is] does.
 func (e *StatusError) Is(target error) bool {

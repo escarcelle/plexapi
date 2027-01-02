@@ -725,3 +725,29 @@ func TestInputRefusalsAreInputErrors(t *testing.T) {
 		}
 	})
 }
+
+// What the server asks for reaches the caller: 60 seconds is the cap of httpclient.
+func TestStatusErrorRetryAfter(t *testing.T) {
+	waits := map[string]time.Duration{"": 0, "soon": 0, "7": 7 * time.Second, "3600": time.Minute}
+	for _, code := range []int{http.StatusServiceUnavailable, http.StatusNotFound} {
+		for asked, want := range waits {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if asked != "" {
+					w.Header().Set("Retry-After", asked)
+				}
+				w.WriteHeader(code)
+			}))
+			_, pmsErr := newTestClient(t, srv, WithMaxAttempts(1)).Identity(t.Context())
+			_, tvErr := mustTV(t, masked.NewSecret("t"), WithTVBaseURL(srv.URL)).SharedServers(t.Context(), "m")
+			srv.Close()
+			for call, err := range map[string]error{"Identity": pmsErr, "SharedServers": tvErr} {
+				if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != code || se.RetryAfter != want {
+					t.Errorf("%s on HTTP %d with Retry-After %q = %v, want a *StatusError with %v", call, code, asked, err, want)
+				}
+				if hint, ok := errors.AsType[httpclient.RetryAfterHint](err); !ok || hint.RetryAfterHint() != want {
+					t.Errorf("%s on HTTP %d with Retry-After %q: httpclient does not read %v from %v", call, code, asked, want, err)
+				}
+			}
+		}
+	}
+}
